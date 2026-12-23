@@ -1,0 +1,2 @@
+# OPTIONAL local speech recognition dependency (install only if using ASR_BACKEND=local_whisper)
+faster-whisper>=1.1,<2

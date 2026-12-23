@@ -1,26 +1,33 @@
 # Evaluation protocol and honest reporting
 
-## Manual acceptance checklist
+## 1. Automated & manual acceptance checklist
 
-- [ ] Open `streamlit run app.py` in `demo` without any downloaded model weights.
-- [ ] Confirm first-run disclosure and local-only runtime labels.
-- [ ] Verify missing/incorrect permission acknowledgement prevents profile persistence.
-- [ ] Preview, validate, and save the user's own or adult-consented WAV.
-- [ ] Reject oversized/corrupt/silent reference recordings with actionable errors.
-- [ ] Save, preview and delete a secondary labelled recording.
-- [ ] Import `.txt` and JSON messages; verify review/edit/clear controls.
-- [ ] Check a local delivery suggestion and manual override.
-- [ ] Verify demo mode does not return speech or pretend to synthesize.
-- [ ] Optional on supported Python 3.11/hardware: install Chatterbox, generate short English speech with an authorized reference, playback, download and inspect metadata.
-- [ ] Optional: listen to A/B neutral vs selected variant, using identical text/profile.
-- [ ] Check that output displays a synthetic disclosure and allows no automatic sharing.
-- [ ] Delete the profile and verify all associated references are removed.
-- [ ] Check `.env`, model weights, user recordings, caches, secrets absent from ZIP.
+- [x] Run model-independent automated test suite (`python -m pytest -q`) covering audio validation, ASR deduplication, policy guardrails, multi-turn tone shifts, persona/memory isolation, orchestration retries/cancellation, privacy redaction, evaluation summaries, and Streamlit UI rendering.
+- [x] Verify `python -m pip check`, `python -m compileall -q app.py src scripts tests`, and `python scripts/check_environment.py`.
+- [ ] On the target demo machine with an authorized voice recording: enroll a clean 10–20s WAV, switch to `live_local`, and verify repeatable reference-conditioned speech (Gate B).
+- [ ] Verify microphone permissions, push-to-talk recording, editable transcript review, silence/noise retry, and typed fallback in the presentation browser (Gate G).
+- [ ] Run a complete 10-turn spoken/typed exchange including the joyful -> motivating tone shift, ambiguous short reply ("okay"), and manual delivery override; listen for audible delivery shifts without unwanted speaker-identity drift.
+- [ ] Verify `Stop playback` stops audio and does not auto-restart on Streamlit reruns; verify `Retry audio` re-synthesizes without duplicating turns.
+- [ ] Verify urgent supportive policy text stays visible when audio is disabled or fails.
+- [ ] Verify `New conversation` and `Delete all` clear context and local storage cleanly.
 
-## Small participant test (only with informed consent)
+## 2. Controlled research evaluation design (requires ethics approval & informed consent)
 
-Compare A = neutral reference/default exaggeration, B = manual delivery/ref selection, and C = context suggestion + manual approval. Keep script and speaker constant; counterbalance playback order. Gather voluntary scores (1–5) for intelligibility, naturalness, self-reported resemblance, intended tone match, overall preference. Record actual latency, output duration, and failures; never claim these are diagnostic or validated identity measures. Use `ratings_template.csv` and `scripts/summarize_ratings.py` on **actual collected data only**. The template contains no identifying columns. No participant data or experiment scores are bundled.
+Focus claims on **usability, perceived voice resemblance, delivery appropriateness, contextual continuity, and latency** — never clinical efficacy or grief treatment.
 
-## Known threats to validity
-
-Small samples, participant demand effects, microphone variance, uncalibrated heuristic tone, stochastic TTS output, mismatched emotion-labelled reference performances, and lack of blinded order. Results are exploratory and not proof that conversation context improves speech quality.
+1. **Fixed scripted test set:** Include short neutral messages, multi-turn tone shifts (joyful -> motivating, excited -> disappointed, distressed -> practical planning, reflective -> celebratory), and ambiguous follow-ups ("okay").
+2. **Conditions (counterbalanced & blinded where feasible):**
+   - `neutral_baseline`: neutral reference + default expressiveness.
+   - `manual_delivery`: user-selected delivery + matched reference when available.
+   - `latest_message_only` vs. `context_recent_turn`: compare single-turn planning against recent-turn `ConversationState` planning on identical scripts and fixed TTS settings.
+   - `persona_disabled` vs. `persona_enabled`: compare replies with and without approved persona facts.
+3. **Separate text vs. audio ratings:** Rate reply-text suitability and spoken-delivery suitability separately so strong wording cannot mask weak audible adaptation.
+4. **ASR & timing metrics:**
+   - Compute ASR Word Error Rate (WER) via `scripts/summarize_ratings.py` (`compute_wer`, documented lowercase punctuation-stripped normalization) and inspect name/meaning errors separately.
+   - Separate user transcript-review time from system processing time (`asr_seconds`, `chat_seconds`, `tts_seconds`, total `latency_seconds`, `audio_duration_seconds`, and synthesis RTF = `tts_seconds / audio_duration_seconds`).
+   - Report medians, p95 where sample size permits, failure counts, and sample counts.
+5. **Reproducible export:** Export session ratings explicitly via the **Compare & evaluate** CSV download button (matching `docs/ratings_template.csv`), using pseudonymous participant IDs only. Analyze with:
+   ```bash
+   python scripts/summarize_ratings.py path/to/real_collected_ratings.csv
+   ```
+   Never fabricate participant ratings. Report small-sample limits, familiarity effects, microphone variance, order effects, and stochastic variation honestly.

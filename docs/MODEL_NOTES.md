@@ -1,25 +1,25 @@
-# Model integration notes (2026-10-20)
+# Model integration notes (updated 2026-12-23)
 
-**Chosen adapter:** original English `ChatterboxTTS` from PyPI `chatterbox-tts==0.1.7`, rather than the newer Turbo/Nano/V3 family, because the spec calls for `exaggeration`/`cfg_weight` controls. This is a deliberately narrow implementation.
+EchoPersona uses a modular cascade (ASR -> Conversation Model -> Reference-Conditioned TTS) behind explicit protocols so every component is independently testable and replaceable. Heavy ML packages are imported lazily and never downloaded on initial page load.
 
-Verified official resources:
+## 1. Text-to-Speech (`backends/chatterbox_backend.py`)
 
-- https://github.com/resemble-ai/chatterbox
-- https://github.com/resemble-ai/chatterbox/blob/master/src/chatterbox/tts.py
-- https://github.com/resemble-ai/chatterbox/blob/master/example_tts.py
-- https://pypi.org/project/chatterbox-tts/
-- https://huggingface.co/ResembleAI/chatterbox
+- **Engine:** Original English `ChatterboxTTS` (`chatterbox-tts==0.1.7`, Python 3.11 recommended).
+- **Documented controls:** `audio_prompt_path`, `exaggeration`, `cfg_weight`.
+- **Honest limitations:** `exaggeration` is an expressiveness scalar, **not** a guaranteed categorical selector for `motivating`, `happy`, `calm`, or `sad_reflective`. `DeliveryPlan` explicitly separates `desired_delivery` from `applied_controls` and discloses whenever a neutral reference clip fallback is used.
+- **Watermarking:** Upstream Chatterbox incorporates PerTh audio watermarking; this application preserves it and exports WAV directly with visible synthetic-audio provenance.
+- **Status:** Adapter unit-tested and thread-locked; **live model weights and authorized human recordings remain to be verified on target hardware (Gate B)**.
 
-API form:
+## 2. Speech Recognition (`backends/local_asr.py`)
 
-```python
-from chatterbox.tts import ChatterboxTTS
-model = ChatterboxTTS.from_pretrained(device='cuda')
-wave = model.generate(text, audio_prompt_path='/path/to/consented.wav',
-                      exaggeration=0.5, cfg_weight=0.5)
-sample_rate = model.sr
-```
+- **Engine:** Optional local `faster-whisper` (`requirements-asr.txt`, default model `base.en`, 16 kHz mono PCM16 WAV input).
+- **Honest limitations:** Whisper log-probabilities are not calibrated confidence probabilities, so `TranscriptionResult.confidence` remains `None` rather than inventing a score. A silence-hallucination guard suppresses common phantom phrases on mostly silent recordings. Temporary WAV files are deleted in `finally:` on success and failure.
+- **Status:** Validation, deduplication, hallucination guard, and fake ASR integration are tested; **live `faster-whisper` accuracy/WER requires authorized human audio on target hardware (Gate G/K)**.
 
-The app loads at *first* real synthesis, not on launch. Reference paths are created by the profile store and not taken directly from the browser. `exaggeration` is neither a universal emotion label nor reliable emotion intensity. Reference-conditioned emotional consistency, speaker similarity and latency require empirical testing. Users preview output and may compare neutral and conditioned variants. The adapter does not train a model, strip watermarks, expose undocumented arguments or support arbitrary prompt injection into the model.
+## 3. Conversation Model (`backends/chat_backend.py`)
 
-**Unverified:** the exact behavior and hardware success of `chatterbox-tts==0.1.7` on users' machines. The CI/test suite deliberately avoids loading model weights. The upstream repo reports development/testing on Python 3.11 / Debian 11. Model code and referenced checkpoint list MIT licensing on their official pages; reconfirm for intended uses and checkpoint revisions. Model weights are not stored in the project or archive.
+- **Default (`CHAT_BACKEND=fallback`):** Reviewed local deterministic baseline (`RuleBasedFallbackChatBackend`) requiring zero model downloads; respects recent-turn state, tone shifts, and approved persona facts without fabricating memories.
+- **Optional local LLM (`CHAT_BACKEND=ollama`):** Localhost-only HTTP calls to `http://127.0.0.1:11434/api/chat` (default `llama3.2:3b`); rejects non-localhost URLs unless `ALLOW_CLOUD_CHAT=true`.
+- **Optional local Transformers (`CHAT_BACKEND=transformers`):** Lazy Hugging Face causal LM adapter (`requirements-chat.txt`).
+- **Optional hosted API (`CHAT_BACKEND=hosted_openai`):** Strictly blocked unless `ALLOW_CLOUD_CHAT=true` and `CLOUD_CHAT_API_KEY` is provided in local env; credentials are redacted from all errors.
+- **Status:** Fallback, policy integration, budgeting, retry, and opt-out guards are tested; **combined VRAM/RAM measurements with live LLM + ASR + TTS remain to be benchmarked on target hardware**.

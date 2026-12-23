@@ -1,17 +1,23 @@
 # Troubleshooting
 
-**`ModuleNotFoundError: streamlit`** — Activate `.venv`, run `pip install -r requirements.txt`, then `streamlit run app.py`.
+**`ModuleNotFoundError: streamlit` or `soundfile`** — Activate `.venv`, install `pip install -r requirements-dev.txt`, and launch `streamlit run app.py`.
 
-**No audio in demo mode** — Intentional. No consented demo speaker asset has been distributed. Select `live_local` and install the optional model dependencies to synthesize with a speaker you have permission to use.
+**No audio in `demo` mode** — Intentional. Demo mode lets you test voice enrollment, personas, policy checks, and multi-turn text conversation without downloading speech weights. Switch to `live_local` with an authorized voice profile for real speech, or `APP_MODE=test` for deterministic tone fixtures.
 
-**Model package missing** — Use Python 3.11 with `pip install -r requirements-live.txt`. This loads heavyweight PyTorch dependencies and weights; it is not needed for demo or tests.
+**`chatterbox-tts` missing (`live_local` TTS disabled)** — Use a dedicated Python 3.11 environment and run `pip install -r requirements-live.txt`. Confirm your PyTorch/CUDA setup before downloading weights.
 
-**CUDA / MPS / RAM / model download failure** — Use `python scripts/check_environment.py`, inspect PyTorch availability, storage and memory. Do not assume CPU can run quickly. `TTS_DEVICE=auto|cpu|cuda|mps` can be set in `.env`. The first generation may require substantial internet download from model hosting.
+**Microphone unavailable, denied, or silent** — Grant browser microphone permission for `http://127.0.0.1:8501`, select the correct input device in OS sound settings, and hold push-to-talk for at least 0.4 seconds. Typed input remains available at all times even if the microphone or ASR backend fails.
 
-**Audio cannot be decoded** — Upload 1–30 seconds of clear WAV PCM16, FLAC or OGG; MP3 only where libsndfile supports it. M4A and WebM are not supported by the current parser. Avoid silent/clipped background-heavy recordings.
+**`faster-whisper` missing (`ASR_BACKEND=local_whisper`)** — Install `pip install -r requirements-asr.txt`, or set `ASR_BACKEND=none` (typed-only) or `ASR_BACKEND=fake` (deterministic testing).
 
-**Unexpected delivery** — Emotion is a suggestion based on a small phrase lexicon. Use manual override, choose an emotion-labelled reference of the same consenting speaker, listen and compare. Chatterbox `exaggeration` does not guarantee categorical affect.
+**Echo / feedback loop during microphone tests** — Use headphones during push-to-talk testing so speaker playback is not captured by the microphone. Click **Stop playback** before recording a new turn.
 
-**Permission failure / profile missing** — The consent statement must be typed exactly. If a file is corrupted, delete/recreate profile after backing up only content the speaker authorized. Check filesystem permissions on local `DATA_DIR`.
+**Ollama not reachable (`CHAT_BACKEND=ollama`)** — Start Ollama locally (`ollama serve`) and ensure `CHAT_MODEL` (e.g. `llama3.2:3b`) is pulled, or switch `CHAT_BACKEND=fallback` for the offline reviewed local baseline.
 
-**Another device cannot access the app** — Expected, app binds to `127.0.0.1`. Public networking is intentionally unsupported.
+**`PermissionError` on hosted chat or non-localhost `CHAT_BASE_URL`** — Cloud inference is disabled by default. Only if you intentionally accept remote data transfer, set `ALLOW_CLOUD_CHAT=true` and `CLOUD_CHAT_API_KEY` in your local ignored `.env`.
+
+**`CHAT_BACKEND` or TTS timeout / out of memory** — Lower `CHAT_MAX_REPLY_CHARS`, unload unused models, switch `TTS_DEVICE=cpu` or `ASR_DEVICE=cpu`, and verify available RAM/VRAM with `python scripts/check_environment.py`.
+
+**Audio upload rejected** — Voice references accept 1–30s WAV/FLAC/OGG/supported MP3 (normalized to 24 kHz mono); microphone conversation turns accept 0.4–60s (normalized to 16 kHz mono). Avoid silent or heavily clipped recordings.
+
+**Corrupt profile, persona, or session metadata** — Invalid files are skipped on list views with recoverable errors and can be removed cleanly via **Privacy & data -> Delete all local EchoPersona data**.

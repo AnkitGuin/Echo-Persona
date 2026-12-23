@@ -1,11 +1,34 @@
-# Privacy, consent and safety
+# Privacy, consent, and safety
 
-EchoPersona is an experimental demonstration of personalized expressive speech synthesis. Generated audio is synthetic and may not accurately preserve a speaker’s identity, intended emotion, or communication style. Use only voices you own or have explicit permission from an adult speaker to use. Do not use outputs to impersonate someone, mislead listeners, or bypass identity checks. This prototype is not a medical device and is not a substitute for professional accessibility or clinical advice.
+EchoPersona is an experimental supportive speech-to-speech and expressive TTS application using an authorized familiar voice. It is **not** the original person, **not** a clinician, **not** an emergency service, and **not** a speaker identity verifier.
 
-**Before creating a profile:** choose your own voice or a recording from an explicitly consenting adult; type the required acknowledgement. This is self-declared consent, not identity verification. No minors' voices are supported as a product policy.
+## Consent boundaries
 
-**On disk:** normalized reference WAV, per-profile metadata, optional reference transcript and optional compact approved preferences. Raw imported chat history and generated speech are not persisted by app services. Session widgets and output buffers may hold input until cleared or closed. No automatic remote telemetry is added. Model downloads may reach third-party model-hosting servers, but there is no remote inference pathway in this release.
+- **Voice enrollment consent:** Requires choosing own voice or an explicitly consenting adult speaker and typing the exact acknowledgement phrase (`I HAVE PERMISSION TO USE THIS VOICE`). This is a self-declared acknowledgement, not identity verification. Minors' voices and unauthorized third-party recordings are prohibited.
+- **Persona memory approval:** Imported conversation candidates remain `pending` until explicitly approved. Only `approved` facts are included in prompts, and facts distinguish `user`, `represented_speaker`, and `shared_context`.
+- **Save-history consent:** Separate from voice enrollment consent. Persistent conversation storage is disabled by default (`SAVE_CONVERSATION_HISTORY=false`) and additionally requires per-session opt-in in the UI.
 
-**Delete operations:** selective reference removal, full profile deletion, all-profile deletion, current-session generation/ratings clear, current-session context summary clear. File deletion cannot guarantee erasure from disk backups/OS caches or copies exported by the user. `.gitignore` and packaging exclude personal data and recorded speech. Local directory paths are constructed from random IDs rather than file names.
+## Data-flow and default retention map
 
-**Restrictions:** no fake identity verification, no spoofing, no recording of phone calls, no auto-send, no non-consensual cloning, no watermark removal, no misleading provenance, no claims of guaranteed affective fidelity. Users should review each result. This product must not be exposed to the internet without an additional design review for authentication, HTTPS, upload isolation and rate limits.
+| Data category | Default location | Default retention | Remote transfer |
+|---|---|---|---|
+| Microphone turn recordings | In-memory buffer + temporary WAV deleted immediately in `finally:` | Discarded immediately after transcription (success, error, or cancellation) | None (`ALLOW_CLOUD_ASR=false`) |
+| Voice reference clips | `DATA_DIR/profiles/<id>/references/*.wav` | Stored locally until explicitly deleted | None |
+| Conversation messages & state | In-memory session state | Session-only; cleared on New Conversation or browser reload | None (`ALLOW_CLOUD_CHAT=false`) |
+| Persona preferences & facts | `DATA_DIR/personas/<id>.json` | Stored locally only on explicit creation/approval; editable and deletable | None unless hosted chat is explicitly enabled |
+| Generated synthetic speech | Bounded in-memory session cache (`MAX_SESSION_AUDIO_BUFFERS=8`) | Session-only (saved to disk only when user clicks Download) | None (`ALLOW_CLOUD_TTS=false`) |
+| Ratings | In-memory session state | Session-only unless user clicks Export CSV | None |
+| Model weights | Local Hugging Face / PyTorch / Ollama caches outside Git | Managed by runtime cache | Public model weight download only; no private inputs sent |
+| Logs & diagnostics | Redacted UI diagnostics / stderr | Ephemeral; API keys, bearer tokens, local paths, and raw message text excluded | None |
+
+## Cloud transfer guard
+
+Hosted inference requires explicit per-stage environment opt-in (`ALLOW_CLOUD_ASR=true`, `ALLOW_CLOUD_CHAT=true`, `ALLOW_CLOUD_TTS=true`). Setting a non-localhost `CHAT_BASE_URL` while `ALLOW_CLOUD_CHAT=false` is rejected at startup.
+
+## Deletion scope and limits
+
+The **Privacy & data** view supports clearing active conversation state/audio buffers, context summaries, ratings, deleting individual references, deleting a voice profile (gracefully unlinking any personas), deleting a persona and its saved sessions, or deleting all local app data (`profiles/`, `personas/`, `conversations/`). Ordinary file deletion is not forensic erasure of SSD blocks, OS backups, or files exported by the user.
+
+## Deployment restriction
+
+EchoPersona binds to `127.0.0.1` only and has no authentication. Do not expose it publicly without a separate authentication, authorization, TLS, and isolation design.

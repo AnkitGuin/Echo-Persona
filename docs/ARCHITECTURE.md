@@ -2,39 +2,43 @@
 
 ```mermaid
 flowchart TD
-    UI[Streamlit app.py] --> C[Consent / Profile Store]
-    UI --> CT[Local Context Importer]
-    CT --> SM[Editable Style Summary]
-    SM --> PL[Emotion Planner]
-    UI --> PL
-    PL --> GEN[Generation Service]
-    C --> GEN
-    GEN --> MAP[Backend-Specific Expressiveness Mapper]
-    MAP --> B[TTS Backend Protocol]
-    B --> CHAT[Lazy Chatterbox local adapter]
-    B --> TEST[Deterministic fake tone adapter]
-    GEN --> QA[Verify resulting audio]
-    QA --> OUT[WAV Preview / Comparison / Provenance]
+    MIC[Push-to-talk audio] --> CAUD[audio/conversation_audio.py]
+    CAUD --> TX[services/transcription.py]
+    TX --> ASR[ASRBackend: LocalWhisper / Fake]
+    ASR --> REV[Editable transcript review]
+    TYPE[Typed input] --> ORCH[services/orchestrator.py]
+    REV --> ORCH
+    ORCH --> POL[services/policy.py]
+    ORCH --> STATE[services/conversation_state.py]
+    ORCH --> MEM[services/memory.py + PersonaStore]
+    ORCH --> CONV[services/conversation.py]
+    CONV --> CHAT[ChatBackend: Fallback / Ollama / Transformers / Opt-in Hosted]
+    CONV --> POL
+    STATE --> DELIV[services/emotion.py DeliveryPlan]
+    POL --> DELIV
+    DELIV --> GEN[services/generation.py]
+    STORE[storage/local_store.py] --> GEN
+    GEN --> TTS[TTSBackend: Chatterbox / Fake]
+    TTS --> PLAY[Single-slot playback + Stop + Retry audio]
 ```
 
-`config.py` reads env defaults; `models.py` defines typed records. `audio/validation.py` decodes/validates and produces PCM16 mono 24 kHz user references. `storage/local_store.py` isolates random folder IDs, validates references, saves JSON atomically, and implements deletion. `services/context.py` parses bounded context and produces a deterministic, low-confidence summary; `services/emotion.py` chooses a delivery label from user text and optionally an approved fallback preference. A user override always wins. `services/generation.py` resolves authorized references, validates requests and output, and formats synthesis metadata. The backend's `synthesize()` method sees only typed text, reference WAV path, language and documented numeric controls.
+## Module responsibilities
 
-### Trust and processing boundary
-
-- Consent gate is before disk persistence; it is **not** legal proof of voice ownership.
-- All user audio paths resolve inside the local storage root; unrecognized IDs and symlink escapes are rejected.
-- Input audio is decoded through libsndfile; it is not executed.
-- No cloud inference or chat history scraper is implemented.
-- Model weights are lazily initialized on a button action, not the home page; there is no automatic silent fallback from live to demo.
-- WAV export is synthesized audio accompanied by human-readable disclosure and optional metadata JSON. The model's source watermark is not intentionally removed.
-- The fake backend exists for **tests** and an explicitly requested test runtime; it never represents human speech.
-
-### Version 1 storage
-
-```
-data/profiles/<random-id>/profile.json
-                          references/neutral.wav
-                          references/<delivery>.wav
-```
-
-No database server and no saved generated WAV files. Streamlit session state temporarily holds a maximum of two output variants plus editable context input and ratings. Multi-user public access requires a distinct authentication and storage-security design and is not supported.
+- **`models.py`**: Pure typed domain contracts (`ConversationMessage`, `ConversationSession`, `ConversationState`, `DeliveryPlan`, `TranscriptionRequest/Result`, `ConversationRequest/Reply`, `PersonaProfile`, `MemoryItem`, `PolicyDecision`, `TurnResult`, `SynthesisRequest/Result`) with zero Streamlit or ML imports.
+- **`config.py`**: Validated environment configuration including ASR/chat/TTS limits, per-stage cloud transfer opt-ins (`ALLOW_CLOUD_ASR`, `ALLOW_CLOUD_CHAT`, `ALLOW_CLOUD_TTS`, all `false` by default), and optional persistence caps.
+- **`privacy.py`**: Secret/path redaction, per-stage cloud opt-in guards, and structured data-flow inventory.
+- **`audio/validation.py` & `audio/conversation_audio.py`**: Separate validation pipelines for 24 kHz voice references (1–30s) and 16 kHz microphone turns (0.4–60s) with metadata bounds and antiphase stereo protection.
+- **`backends/`**: Protocol-separated adapters for TTS (`chatterbox_backend.py`, `fake_backend.py`), ASR (`local_asr.py`, `fake_asr.py`), and Chat (`chat_backend.py`, `fake_chat.py`), with lazy imports, thread locks, and classified errors (`errors.py`).
+- **`services/`**:
+  - `policy.py`: Input and output safety/identity policy checks, prompt-injection sanitization, and deterministic reviewed fallback responses.
+  - `conversation_state.py`: Turn-ID versioned recent-turn topic/goal and delivery-intent tracking that adapts immediately to clear tone shifts (e.g. joyful -> motivating), stays steady on ambiguous short replies, and ignores assistant wording to prevent self-reinforcing loops.
+  - `emotion.py`: Preserves Speech Studio's `plan()` and adds `plan_conversational_delivery()`, separating desired delivery from backend-supported controls and available authorized speaker references.
+  - `memory.py`: Bounded conversation-aware JSON importer (demoting imported `system` roles to untrusted data) and approved-fact lexical selection with contradiction warnings.
+  - `conversation.py`: Server-controlled prompt assembly, token budgeting, sentence-boundary trimming, speech formatting, and bounded transient-timeout retry.
+  - `transcription.py`: Deduplicated ASR orchestration with silence-hallucination suppression and transcript edit tracking.
+  - `orchestrator.py`: Turn state machine, request-ID idempotency, cancellation/late-result discard, retry-audio reuse, bounded session audio cache, and session isolation.
+- **`storage/`**:
+  - `local_store.py`: Authorized voice profiles and reference WAVs (`DATA_DIR/profiles/<id>/`).
+  - `persona_store.py`: Versioned persona profiles and reviewed facts (`DATA_DIR/personas/<id>.json`), with graceful unlinking if a voice profile is deleted.
+  - `conversation_store.py`: Optional persisted sessions (`DATA_DIR/conversations/<id>.json`), strictly disabled unless both config opt-in and per-session consent are enabled.
+- **`ui/` + `app.py`**: Presentation-only Streamlit views preserving all 6 original MVP pages plus `Conversation` and `Personas & memory`.
